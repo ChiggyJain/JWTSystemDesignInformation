@@ -1,0 +1,191 @@
+
+Authorization:
+1) What can you you do (permissions, role)
+
+Authentication:
+1) Who are you (log in, provide identity)
+
+Stateful Authentication (Session-Based):
+2) client send login-request to any server and respective server generates after credentials verification:
+session_id (user, roles, expiry) stored into any-database/distributed-redis.
+2) client will always send session_id into subsequent request.
+
+Json Web Token (JWT) and Stateless Authentication:
+1) Self sufficient token which validates the user data
+2) Has three base64URL parts separated by dots
+3) Have three parts: HEADER.PAYLOAD.SIGNATURE
+4) Header contains: algorithm-name and token_type
+5) Payload contains: about user data [user_id, roles, expiring_time etc]
+and don't put any sensitive data
+6) Signatuture contains:
+cryptographic Signatuture of header(base64URL) . payload (base64URL) using secret/private key
+With HS256: (secret-key, header(base64URL) . payload (base64URL)) and decrypt with same secret key for verification
+With RS256: sign (secret-key, header(base64URL) . payload (base64URL)) and verify with public key.
+If we are using algo: HS256 then authentication-service and another micro-services must have secret-key to decrypt the data. 
+Here secret-key must be shared between services.
+If we are using algo: RS256 then authentication-service can only have private-key for encryting the data 
+and another micro-services can only have public-key to decrypt the data.
+7) It should be short-lived like 15min, 30min etc
+
+Where to store JWT on clients?
+Web-browser: Use HttpOnly cookie, protect against CSRF
+Mobile-app: key-store/key-chain
+
+Refresh Token:
+1) Long-lived (days, to months)
+2) stored securely HttpOnly cookie on web-browser client
+3) Use to get new access tokens
+
+Flow:
+1) User logs in -> server return access token + refresh token
+2) Client uses access token for API calls
+3) When access token expires, client uses refresh token to get new access token (and a new refresh token)
+4) Refresh token rotation (issue new refresh token and invalidate old) improves security.
+
+Auth Service:
+Have private key, generates access-token, refresh token
+
+Another micro-services / API Gateway:
+Have public key from fetching periodically JWKS (JSON web Key Set), to verify the access-token
+
+APIs:
+
+1) Login
+POST /auth/login
+Body: {email, password}
+Response-Header: set-cookie refresh-token, HttpOnly secure, samesite=strict
+Response: {access_token: somestring, expiring_time:sometime}
+
+2) Call Protected API
+GET: /api/profile
+Header: Authorization: Bearer <access_token>
+Server: verify Signatuture, exp, iss, roles
+
+3) Refresh API
+POST: /auth/refresh
+Cookie: refresh-toke=""
+Response:
+new access_tokem, optionally new refresh_token (rotation)
+
+4) Logout API
+POST: /auth/Logout
+Cookie: refresh_token
+Server: invalidate refresh_token in DB (so it cannot be used again)
+clear cookies in response
+
+What if a man-in-the-middle gets JWT?:
+Our request must be on HTTPs only (by default provide encrypted data)
+Bind Refresh token to:
+Devices-ID, IP Fingerprint, user-agent etc
+
+Who creates the token?
+Auth services (have private and public key) only
+Another micro services have public key only
+
+Why should you not trust JWT for roles/Authorization?
+JWT can be read by anyone.
+only the signature is protected (encrypted)
+header and payload are encoded string. This can be decoding by anyone
+Ones decoded the token, roles will be check with distributed-cache OR databases for matching
+
+Is Refresh token also a JWT? What is its structure?
+Opaque Refresh Token (most common). Stored in DB/distributed-cache
+JWT Refresh Token: Its similar to access-token (header.payload.signature). Stored in DB/distributed-cache
+
+Why are JWT (header and payload) not encrypted?
+JWT is mainly for integrity, not for confidentially
+The server wants a quick way to know:
+Is this token original and unchanged?
+For that, signature is enough
+Encryption slows the system and is not needed for most public claims (like userId, name, expiry etc)
+
+Where backend stores JWT (access_token) and refresh_token?
+
+1) JWT-Access-Token:
+Backend does not store it
+It is stateless
+It can be access anywhere
+Once the JWT is issued, the server forgets about it.
+Access token contains all required data (userId, roles, expiry etc)
+backend only verifies the signature, it does not need the original token.
+Access token is not stored in backend (in 99% systems)
+
+2) Refresh Token Depends on system:
+Case A:
+Backend does not store refresh token (stateless)
+Refresh token is a JWT long expiry
+example: google, auth0 use this
+Its only verify the signature
+Pros: full stateless, fast and scalable
+Cons: No ability to revoke RT immediately without blacklist
+Case B:
+Backend store refresh token (Recommended)
+Its support logout (invalidate token)
+token rotation, multi-device support, blocking stolen tokens
+Its stored in databases
+Table Fields Example:
+user_id, refresh_token_hash, device_id, user_agent, ip_address, expires_at etc 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
